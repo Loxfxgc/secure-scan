@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>SecureScan — System Monitor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg:       #080c10;
+    --surface:  #0d1318;
+    --card:     #111820;
+    --border:   #1c2a36;
+    --border2:  #243444;
+    --accent:   #00e5a0;
+    --accent2:  #00b4ff;
+    --accent3:  #ff6b35;
+    --danger:   #ff4757;
+    --text:     #d8eaf5;
+    --muted:    #4a6a80;
+    --mono:     'IBM Plex Mono', monospace;
+    --sans:     'Outfit', sans-serif;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; overflow-x: hidden; }
+
+  /* ── Scrollbar ── */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+  /* ── Layout ── */
+  .app { display: grid; grid-template-rows: 56px 1fr; grid-template-columns: 220px 1fr; min-height: 100vh; }
+
+  /* ── Topbar ── */
+  .topbar {
+    grid-column: 1 / -1;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 16px;
+    padding: 0 24px;
+    position: sticky; top: 0; z-index: 100;
+  }
+  .logo { display: flex; align-items: center; gap: 10px; }
+  .logo-icon {
+    width: 30px; height: 30px; border-radius: 6px;
+    background: var(--accent); display: grid; place-items: center;
+  }
+  .logo-icon svg { width: 16px; height: 16px; fill: #000; }
+  .logo-name { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; color: var(--text); }
+  .logo-name span { color: var(--accent); }
+  .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+  .status-pill {
+    display: flex; align-items: center; gap: 7px;
+    padding: 5px 13px; border-radius: 20px;
+    border: 1px solid var(--border2); font-size: 12px;
+    font-family: var(--mono); letter-spacing: 0.04em;
+    transition: all .3s;
+  }
+  .status-pill.active  { border-color: var(--accent); color: var(--accent); background: #00e5a010; }
+  .status-pill.stopped { border-color: var(--muted); color: var(--muted); }
+  .pulse { width: 7px; height: 7px; border-radius: 50%; }
+  .active .pulse  { background: var(--accent); box-shadow: 0 0 8px var(--accent); animation: blink 1.4s ease-in-out infinite; }
+  .stopped .pulse { background: var(--muted); }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+  .btn {
+    padding: 7px 18px; border-radius: 8px; border: none; cursor: pointer;
+    font-family: var(--sans); font-size: 13px; font-weight: 600;
+    transition: all .2s; letter-spacing: .01em;
+  }
+  .btn-start { background: var(--accent); color: #000; }
+  .btn-start:hover { background: #00ffb3; transform: translateY(-1px); }
+  .btn-stop  { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
+  .btn-stop:hover { background: #ff475715; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; transform: none; }
+
+  /* ── Sidebar ── */
+  .sidebar {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 20px 0;
+    overflow-y: auto;
+  }
+  .nav-section { padding: 0 12px 8px; margin-top: 16px; }
+  .nav-label { font-size: 10px; color: var(--muted); letter-spacing: .14em; text-transform: uppercase; padding: 0 8px 8px; font-family: var(--mono); }
+  .nav-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 12px; border-radius: 8px; cursor: pointer;
+    color: var(--muted); font-size: 13px; font-weight: 500;
+    transition: all .2s; user-select: none;
+  }
+  .nav-item:hover { background: var(--card); color: var(--text); }
+  .nav-item.active { background: #00e5a012; color: var(--accent); }
+  .nav-item svg { width: 15px; height: 15px; flex-shrink: 0; }
+  .nav-badge { margin-left: auto; background: var(--accent); color: #000; font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 10px; font-family: var(--mono); min-width: 22px; text-align: center; }
+  .nav-badge.red { background: var(--danger); color: #fff; }
+
+  /* ── Main ── */
+  .main { overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 20px; }
+
+  /* ── Page title ── */
+  .page-title { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+  .page-title span { color: var(--accent); }
+  .page-sub { font-size: 13px; color: var(--muted); margin-top: 3px; }
+
+  /* ── Stat cards ── */
+  .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .stat-card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 18px 20px;
+    position: relative; overflow: hidden;
+    transition: border-color .2s;
+  }
+  .stat-card:hover { border-color: var(--border2); }
+  .stat-card::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0;
+    height: 2px; background: var(--accent-c, var(--accent));
+    opacity: .6;
+  }
+  .stat-icon { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; margin-bottom: 12px; }
+  .stat-icon svg { width: 16px; height: 16px; }
+  .stat-val { font-size: 28px; font-weight: 700; font-family: var(--mono); letter-spacing: -0.02em; }
+  .stat-lbl { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .stat-delta { font-size: 11px; font-family: var(--mono); color: var(--accent); margin-top: 6px; }
+
+  /* ── Section cards ── */
+  .section-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; }
+  .section-head { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 10px; }
+  .section-head h3 { font-size: 13px; font-weight: 600; }
+  .section-head .pill { margin-left: auto; font-size: 10px; font-family: var(--mono); padding: 2px 9px; border-radius: 10px; background: var(--border); color: var(--muted); }
+
+  /* ── Two-col ── */
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .three-col { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
+
+  /* ── Event feed ── */
+  .feed { height: 280px; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 3px; }
+  .feed-item {
+    display: flex; align-items: flex-start; gap: 10px;
+    padding: 7px 10px; border-radius: 6px;
+    background: var(--surface); font-size: 12px;
+    font-family: var(--mono); border-left: 2px solid transparent;
+    animation: fadeIn .2s ease;
+  }
+  @keyframes fadeIn { from{opacity:0;transform:translateY(4px)} to{opacity:1;transform:translateY(0)} }
+  .feed-item.key    { border-color: var(--accent); }
+  .feed-item.mouse  { border-color: var(--accent2); }
+  .feed-item.shot   { border-color: var(--accent3); }
+  .feed-item.system { border-color: var(--muted); }
+  .feed-ts  { color: var(--muted); min-width: 90px; }
+  .feed-type { min-width: 60px; font-weight: 500; }
+  .feed-item.key   .feed-type { color: var(--accent); }
+  .feed-item.mouse .feed-type { color: var(--accent2); }
+  .feed-item.shot  .feed-type { color: var(--accent3); }
+  .feed-detail { color: var(--text); word-break: break-all; }
+
+  /* ── Heatmap ── */
+  .heatmap-wrap { padding: 16px 18px; }
+  .heatmap-grid { display: grid; grid-template-columns: repeat(26, 1fr); gap: 3px; }
+  .hm-key {
+    aspect-ratio: 1; border-radius: 3px;
+    background: var(--border); display: grid; place-items: center;
+    font-size: 9px; font-family: var(--mono); color: var(--muted);
+    transition: background .3s, color .3s;
+    position: relative; cursor: default;
+  }
+  .hm-key[title]:hover::after {
+    content: attr(title); position: absolute; bottom: 120%; left: 50%;
+    transform: translateX(-50%); background: #1e2c3a; color: var(--text);
+    padding: 3px 8px; border-radius: 4px; font-size: 10px; white-space: nowrap;
+    pointer-events: none; z-index: 10;
+  }
+
+  /* ── Sysinfo table ── */
+  .info-table { width: 100%; border-collapse: collapse; }
+  .info-table td { padding: 9px 18px; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .info-table td:first-child { color: var(--muted); width: 36%; font-size: 11px; font-family: var(--mono); text-transform: uppercase; letter-spacing: .08em; }
+  .info-table td:last-child { color: var(--text); font-family: var(--mono); font-size: 12px; }
+  .info-table tr:last-child td { border-bottom: none; }
+
+  /* ── Screenshots ── */
+  .shots-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; padding: 16px 18px; }
+  .shot-thumb {
+    border-radius: 8px; overflow: hidden; border: 1px solid var(--border);
+    cursor: pointer; transition: all .2s; background: var(--surface);
+  }
+  .shot-thumb:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .shot-thumb img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; }
+  .shot-meta { padding: 6px 8px; font-size: 10px; color: var(--muted); font-family: var(--mono); }
+
+  /* ── Mouse heatmap canvas ── */
+  .mouse-canvas-wrap { padding: 16px 18px; display: flex; justify-content: center; }
+  canvas#mouseCanvas { border-radius: 8px; background: var(--surface); width: 100%; max-width: 500px; height: 200px; }
+
+  /* ── Timeline bar ── */
+  .timeline { padding: 16px 18px; }
+  .timeline-bars { display: flex; align-items: flex-end; gap: 3px; height: 80px; }
+  .tbar { flex: 1; background: var(--border); border-radius: 3px 3px 0 0; min-height: 2px; transition: height .4s, background .3s; cursor: pointer; }
+  .tbar:hover { background: var(--accent2); }
+  .tbar.active { background: var(--accent); }
+  .timeline-labels { display: flex; justify-content: space-between; margin-top: 6px; font-size: 10px; color: var(--muted); font-family: var(--mono); }
+
+  /* ── Page views ── */
+  .page { display: none; flex-direction: column; gap: 20px; }
+  .page.active { display: flex; }
+
+  /* ── Empty state ── */
+  .empty { text-align: center; padding: 40px; color: var(--muted); }
+  .empty svg { width: 36px; height: 36px; margin-bottom: 12px; opacity: .4; }
+  .empty p { font-size: 13px; }
+
+  /* ── Scan animation on topbar ── */
+  .scanbar {
+    position: absolute; bottom: 0; left: 0; right: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    animation: scanmove 2.5s linear infinite;
+    opacity: 0; transition: opacity .4s;
+  }
+  .scanbar.visible { opacity: 1; }
+  @keyframes scanmove { 0%{transform:translateX(-100%)} 100%{transform:translateX(100%)} }
+
+  /* ── Responsive ── */
+  @media (max-width: 900px) {
+    .app { grid-template-columns: 1fr; }
+    .sidebar { display: none; }
+    .stats-grid { grid-template-columns: repeat(2, 1fr); }
+    .two-col, .three-col { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Topbar -->
+  <header class="topbar">
+    <div class="logo">
+      <div class="logo-icon">
+        <svg viewBox="0 0 24 24"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>
+      </div>
+      <span class="logo-name">Secure<span>Scan</span></span>
+    </div>
+    <div style="font-size:11px;color:var(--muted);font-family:var(--mono);margin-left:16px;">ENTERPRISE SECURITY MONITOR</div>
+    <div class="topbar-right">
+      <div class="status-pill stopped" id="statusPill">
+        <div class="pulse"></div>
+        <span id="statusText">OFFLINE</span>
+      </div>
+      <button class="btn btn-start" id="btnStart" onclick="startMonitor()">▶ Start</button>
+      <button class="btn btn-stop"  id="btnStop"  onclick="stopMonitor()" disabled>■ Stop</button>
+    </div>
+    <div class="scanbar" id="scanBar"></div>
+  </header>
+
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="nav-section">
+      <div class="nav-label">Monitor</div>
+      <div class="nav-item active" onclick="showPage('dashboard',this)">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></svg>
+        Dashboard
+      </div>
+      <div class="nav-item" onclick="showPage('events',this)">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm-5 14H4v-4h11v4zm0-5H4V9h11v4zm5 5h-4V9h4v9z"/></svg>
+        Live Events
+        <span class="nav-badge" id="evtBadge">0</span>
+      </div>
+      <div class="nav-item" onclick="showPage('keyboard',this)">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 5H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 5H5v-2h2v2zm9 0H8v-2h8v2zm0-5h-2v-2h2v2zm0-3h-2V8h2v2zm3 8h-2v-2h2v2zm0-5h-2v-2h2v2zm0-3h-2V8h2v2z"/></svg>
+        Keyboard
+      </div>
+      <div class="nav-item" onclick="showPage('mouse',this)">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 1.07V9h7c0-4.08-3.05-7.44-7-7.93zM4 15c0 4.42 3.58 8 8 8s8-3.58 8-8v-4H4v4zm7-13.93C7.05 1.56 4 4.92 4 9h7V1.07z"/></svg>
+        Mouse
+      </div>
+      <div class="nav-item" onclick="showPage('screenshots',this)">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
+        Screenshots
+        <span class="nav-badge red" id="shotBadge">0</span>
+      </div>
+    </div>
+    <div class="nav-section">
+      <div class="nav-label">System</div>
+      <div class="nav-item" onclick="showPage('sysinfo',this)">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 18c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4zM4 6h16v10H4V6z"/></svg>
+        System Info
+      </div>
+      <div class="nav-item" onclick="downloadLogs()">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+        Export Logs
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main content -->
+  <main class="main">
+
+    <!-- DASHBOARD PAGE -->
+    <div class="page active" id="page-dashboard">
+      <div>
+        <div class="page-title">Security <span>Dashboard</span></div>
+        <div class="page-sub">Real-time system activity monitoring</div>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-card" style="--accent-c: var(--accent)">
+          <div class="stat-icon" style="background:#00e5a015"><svg viewBox="0 0 24 24" fill="var(--accent)"><path d="M20 5H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2z"/></svg></div>
+          <div class="stat-val" id="statKeys">0</div>
+          <div class="stat-lbl">Keystrokes</div>
+          <div class="stat-delta" id="statKeyRate">—</div>
+        </div>
+        <div class="stat-card" style="--accent-c: var(--accent2)">
+          <div class="stat-icon" style="background:#00b4ff15"><svg viewBox="0 0 24 24" fill="var(--accent2)"><path d="M13 1.07V9h7c0-4.08-3.05-7.44-7-7.93zM4 15c0 4.42 3.58 8 8 8s8-3.58 8-8v-4H4v4zm7-13.93C7.05 1.56 4 4.92 4 9h7V1.07z"/></svg></div>
+          <div class="stat-val" id="statClicks">0</div>
+          <div class="stat-lbl">Mouse Clicks</div>
+          <div class="stat-delta" id="statClickRate">—</div>
+        </div>
+        <div class="stat-card" style="--accent-c: var(--accent3)">
+          <div class="stat-icon" style="background:#ff6b3515"><svg viewBox="0 0 24 24" fill="var(--accent3)"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2z"/></svg></div>
+          <div class="stat-val" id="statShots">0</div>
+          <div class="stat-lbl">Screenshots</div>
+          <div class="stat-delta" id="statShotRate">—</div>
+        </div>
+        <div class="stat-card" style="--accent-c: #a78bfa">
+          <div class="stat-icon" style="background:#a78bfa15"><svg viewBox="0 0 24 24" fill="#a78bfa"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg></div>
+          <div class="stat-val" id="statUptime">0s</div>
+          <div class="stat-lbl">Session Uptime</div>
+          <div class="stat-delta" id="statSession">Not started</div>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <!-- Live Feed -->
+        <div class="section-card">
+          <div class="section-head">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="var(--accent)"><circle cx="12" cy="12" r="8"/></svg>
+            <h3>Live Event Feed</h3>
+            <span class="pill" id="feedCount">0 events</span>
+          </div>
+          <div class="feed" id="liveFeed">
+            <div class="empty">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>
+              <p>Start monitoring to see events</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Activity Timeline -->
+        <div class="section-card">
+          <div class="section-head">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="var(--accent2)"><path d="M3.5 18.5l6-6 4 4L22 6.92" stroke="var(--accent2)" stroke-width="2" fill="none"/></svg>
+            <h3>Activity Timeline</h3>
+            <span class="pill">Last 60s</span>
+          </div>
+          <div class="timeline">
+            <div class="timeline-bars" id="timelineBars">
+              <!-- generated by JS -->
+            </div>
+            <div class="timeline-labels">
+              <span>60s ago</span><span>45s</span><span>30s</span><span>15s</span><span>now</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- EVENTS PAGE -->
+    <div class="page" id="page-events">
+      <div>
+        <div class="page-title">Live <span>Events</span></div>
+        <div class="page-sub">All captured activity in real-time</div>
+      </div>
+      <div class="section-card">
+        <div class="section-head">
+          <h3>Event Stream</h3>
+          <div style="display:flex;gap:8px;margin-left:auto;">
+            <select id="filterType" onchange="renderEventPage()" style="background:var(--surface);border:1px solid var(--border2);color:var(--text);padding:4px 8px;border-radius:6px;font-size:12px;font-family:var(--mono);">
+              <option value="">All Types</option>
+              <option value="key">Keyboard</option>
+              <option value="mouse">Mouse</option>
+              <option value="screenshot">Screenshots</option>
+              <option value="system">System</option>
+            </select>
+          </div>
+        </div>
+        <div class="feed" id="eventsPageFeed" style="height:400px;"></div>
+      </div>
+    </div>
+
+    <!-- KEYBOARD PAGE -->
+    <div class="page" id="page-keyboard">
+      <div>
+        <div class="page-title">Keyboard <span>Analysis</span></div>
+        <div class="page-sub">Key frequency heatmap and statistics</div>
+      </div>
+      <div class="section-card">
+        <div class="section-head"><h3>Key Frequency Heatmap</h3></div>
+        <div class="heatmap-wrap">
+          <div class="heatmap-grid" id="heatmapGrid"></div>
+        </div>
+      </div>
+      <div class="two-col">
+        <div class="section-card">
+          <div class="section-head"><h3>Top Keys Pressed</h3></div>
+          <div id="topKeysList" style="padding:12px 18px;"></div>
+        </div>
+        <div class="section-card">
+          <div class="section-head"><h3>Key Stats</h3></div>
+          <table class="info-table" id="keyStatsTable">
+            <tr><td>Total Presses</td><td id="ksTotalPresses">0</td></tr>
+            <tr><td>Unique Keys</td><td id="ksUniqueKeys">0</td></tr>
+            <tr><td>Most Used</td><td id="ksMostUsed">—</td></tr>
+            <tr><td>Avg / minute</td><td id="ksRate">—</td></tr>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- MOUSE PAGE -->
+    <div class="page" id="page-mouse">
+      <div>
+        <div class="page-title">Mouse <span>Tracking</span></div>
+        <div class="page-sub">Movement heatmap and click analysis</div>
+      </div>
+      <div class="section-card">
+        <div class="section-head"><h3>Movement Heatmap</h3></div>
+        <div class="mouse-canvas-wrap">
+          <canvas id="mouseCanvas" width="500" height="200"></canvas>
+        </div>
+      </div>
+      <div class="two-col">
+        <div class="section-card">
+          <div class="section-head"><h3>Click Distribution</h3></div>
+          <div id="clickStats" style="padding:14px 18px;"></div>
+        </div>
+        <div class="section-card">
+          <div class="section-head"><h3>Mouse Stats</h3></div>
+          <table class="info-table">
+            <tr><td>Total Moves</td><td id="msMoves">0</td></tr>
+            <tr><td>Total Clicks</td><td id="msClicks">0</td></tr>
+            <tr><td>Total Scrolls</td><td id="msScrolls">0</td></tr>
+            <tr><td>Left Clicks</td><td id="msLeft">0</td></tr>
+            <tr><td>Right Clicks</td><td id="msRight">0</td></tr>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- SCREENSHOTS PAGE -->
+    <div class="page" id="page-screenshots">
+      <div>
+        <div class="page-title">Screen <span>Captures</span></div>
+        <div class="page-sub">Periodic screenshots captured during session</div>
+      </div>
+      <div class="section-card">
+        <div class="section-head"><h3>Captured Frames</h3><span class="pill" id="shotTotal">0 captures</span></div>
+        <div class="shots-grid" id="shotsGrid">
+          <div class="empty" style="grid-column:1/-1">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
+            <p>No screenshots yet</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SYSINFO PAGE -->
+    <div class="page" id="page-sysinfo">
+      <div>
+        <div class="page-title">System <span>Information</span></div>
+        <div class="page-sub">Target machine fingerprint</div>
+      </div>
+      <div class="section-card">
+        <div class="section-head"><h3>System Fingerprint</h3></div>
+        <table class="info-table" id="sysinfoTable">
+          <tr><td>Hostname</td><td id="siHostname">—</td></tr>
+          <tr><td>IP Address</td><td id="siIP">—</td></tr>
+          <tr><td>OS</td><td id="siOS">—</td></tr>
+          <tr><td>OS Version</td><td id="siOSVer">—</td></tr>
+          <tr><td>Processor</td><td id="siProc">—</td></tr>
+          <tr><td>Architecture</td><td id="siArch">—</td></tr>
+          <tr><td>Python</td><td id="siPy">—</td></tr>
+          <tr><td>Captured At</td><td id="siCap">—</td></tr>
+        </table>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<script>
+const API = '';  // same origin
+let allEvents = [];
+let running   = false;
+let evtSource = null;
+let keyCounts = {};
+let mouseCounts = { move:0, left:0, right:0, scroll:0 };
+let mousePoints = [];
+let timelineBuckets = new Array(60).fill(0);
+let totalFeedShown = 0;
+
+// ── Navigation ──────────────────────────────────────────────────────────────
+
+function showPage(id, el) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.getElementById('page-' + id).classList.add('active');
+  if (el) el.classList.add('active');
+  if (id === 'keyboard') renderKeyboard();
+  if (id === 'mouse')    renderMouse();
+  if (id === 'screenshots') loadScreenshots();
+  if (id === 'sysinfo') loadSysinfo();
+  if (id === 'events')  renderEventPage();
+}
+
+// ── Monitor control ─────────────────────────────────────────────────────────
+
+async function startMonitor() {
+  await fetch('/api/start', { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' });
+  setRunning(true);
+  connectSSE();
+}
+
+async function stopMonitor() {
+  await fetch('/api/stop', { method:'POST' });
+  setRunning(false);
+  if (evtSource) { evtSource.close(); evtSource = null; }
+}
+
+function setRunning(r) {
+  running = r;
+  const pill = document.getElementById('statusPill');
+  document.getElementById('statusText').textContent = r ? 'ACTIVE' : 'OFFLINE';
+  pill.className = 'status-pill ' + (r ? 'active' : 'stopped');
+  document.getElementById('btnStart').disabled = r;
+  document.getElementById('btnStop').disabled  = !r;
+  document.getElementById('scanBar').className = 'scanbar' + (r ? ' visible' : '');
+}
+
+// ── SSE Stream ───────────────────────────────────────────────────────────────
+
+function connectSSE() {
+  if (evtSource) evtSource.close();
+  evtSource = new EventSource('/api/stream');
+  evtSource.onmessage = e => {
+    const evt = JSON.parse(e.data);
+    handleEvent(evt);
+  };
+  evtSource.onerror = () => {};
+}
+
+function handleEvent(evt) {
+  if (evt.type === 'ping') {
+    updateStats(evt.stats);
+    return;
+  }
+  allEvents.push(evt);
+  if (allEvents.length > 5000) allEvents.shift();
+
+  // Timeline bucket
+  const now = Date.now();
+  timelineBuckets.push(1);
+  if (timelineBuckets.length > 60) timelineBuckets.shift();
+
+  // Specific tracking
+  if (evt.type === 'key' && evt.event === 'press') {
+    const k = evt.key || '?';
+    keyCounts[k] = (keyCounts[k] || 0) + 1;
+  }
+  if (evt.type === 'mouse') {
+    if (evt.event === 'move') { mouseCounts.move++; mousePoints.push({x: evt.x, y: evt.y}); if (mousePoints.length > 500) mousePoints.shift(); }
+    if (evt.event === 'click') {
+      if (evt.button === 'left') mouseCounts.left++;
+      if (evt.button === 'right') mouseCounts.right++;
+    }
+    if (evt.event === 'scroll') mouseCounts.scroll++;
+  }
+
+  addFeedItem(evt);
+  document.getElementById('evtBadge').textContent = allEvents.length;
+
+  if (evt.type === 'screenshot') {
+    const b = document.getElementById('shotBadge');
+    b.textContent = parseInt(b.textContent||0) + 1;
+  }
+}
+
+// ── Feed ─────────────────────────────────────────────────────────────────────
+
+function addFeedItem(evt) {
+  const feed = document.getElementById('liveFeed');
+  // Remove empty state
+  const empty = feed.querySelector('.empty');
+  if (empty) empty.remove();
+
+  totalFeedShown++;
+  document.getElementById('feedCount').textContent = totalFeedShown + ' events';
+
+  const ts  = evt.ts ? evt.ts.substring(11,19) : '';
+  let detail = '';
+  if (evt.type === 'key')    detail = `[${evt.event}] ${evt.key}`;
+  if (evt.type === 'mouse')  detail = `[${evt.event}] ${evt.button||''} (${evt.x||0}, ${evt.y||0})`;
+  if (evt.type === 'screenshot') detail = evt.filename || 'captured';
+  if (evt.type === 'system') detail = evt.status || '';
+
+  const div = document.createElement('div');
+  div.className = `feed-item ${evt.type}`;
+  div.innerHTML = `<span class="feed-ts">${ts}</span><span class="feed-type">${evt.type.toUpperCase()}</span><span class="feed-detail">${escHtml(detail)}</span>`;
+  feed.appendChild(div);
+  // Keep last 200
+  while (feed.children.length > 200) feed.removeChild(feed.firstChild);
+  feed.scrollTop = feed.scrollHeight;
+}
+
+function renderEventPage() {
+  const feed   = document.getElementById('eventsPageFeed');
+  const filter = document.getElementById('filterType').value;
+  feed.innerHTML = '';
+  const evts = filter ? allEvents.filter(e => e.type === filter) : allEvents;
+  const slice = evts.slice(-300);
+  if (!slice.length) {
+    feed.innerHTML = '<div class="empty"><p>No events captured yet</p></div>';
+    return;
+  }
+  slice.forEach(evt => {
+    const ts  = evt.ts ? evt.ts.substring(11,19) : '';
+    let detail = '';
+    if (evt.type === 'key')    detail = `[${evt.event}] ${evt.key}`;
+    if (evt.type === 'mouse')  detail = `[${evt.event}] ${evt.button||''} (${evt.x||0}, ${evt.y||0})`;
+    if (evt.type === 'screenshot') detail = evt.filename || 'captured';
+    if (evt.type === 'system') detail = evt.status || '';
+    const div = document.createElement('div');
+    div.className = `feed-item ${evt.type}`;
+    div.innerHTML = `<span class="feed-ts">${ts}</span><span class="feed-type">${evt.type.toUpperCase()}</span><span class="feed-detail">${escHtml(detail)}</span>`;
+    feed.appendChild(div);
+  });
+  feed.scrollTop = feed.scrollHeight;
+}
+
+// ── Stats ────────────────────────────────────────────────────────────────────
+
+function updateStats(s) {
+  if (!s) return;
+  document.getElementById('statKeys').textContent   = s.keystrokes   || 0;
+  document.getElementById('statClicks').textContent = s.mouse_clicks || 0;
+  document.getElementById('statShots').textContent  = s.screenshots  || 0;
+  const el = s.elapsed_seconds || 0;
+  document.getElementById('statUptime').textContent = formatDuration(el);
+  if (el > 0 && s.keystrokes) {
+    const kpm = ((s.keystrokes / el) * 60).toFixed(1);
+    document.getElementById('statKeyRate').textContent = kpm + ' keys/min';
+  }
+  if (s.session_start) {
+    document.getElementById('statSession').textContent = 'Since ' + s.session_start.substring(11,19);
+  }
+  renderTimeline();
+}
+
+function formatDuration(s) {
+  if (s < 60) return s + 's';
+  if (s < 3600) return Math.floor(s/60) + 'm ' + (s%60) + 's';
+  return Math.floor(s/3600) + 'h ' + Math.floor((s%3600)/60) + 'm';
+}
+
+// ── Timeline ─────────────────────────────────────────────────────────────────
+
+function renderTimeline() {
+  const wrap = document.getElementById('timelineBars');
+  const max  = Math.max(...timelineBuckets, 1);
+  wrap.innerHTML = '';
+  timelineBuckets.forEach((v, i) => {
+    const pct = Math.max((v / max) * 100, 2);
+    const bar = document.createElement('div');
+    bar.className = 'tbar' + (i === timelineBuckets.length-1 ? ' active' : '');
+    bar.style.height = pct + '%';
+    wrap.appendChild(bar);
+  });
+}
+
+// ── Keyboard Heatmap ──────────────────────────────────────────────────────────
+
+function renderKeyboard() {
+  const keys = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+  const maxV = Math.max(...keys.map(k => keyCounts[k.toLowerCase()] || keyCounts[k] || 0), 1);
+  const grid = document.getElementById('heatmapGrid');
+  grid.innerHTML = '';
+  keys.forEach(k => {
+    const v = keyCounts[k.toLowerCase()] || keyCounts[k] || 0;
+    const pct = v / maxV;
+    const cell = document.createElement('div');
+    cell.className = 'hm-key';
+    cell.textContent = k;
+    cell.title = `${k}: ${v} presses`;
+    if (v > 0) {
+      const g = Math.round(229 * pct);
+      cell.style.background = `rgba(0,${g},${Math.round(160*pct)},${0.15 + pct*0.85})`;
+      cell.style.color = pct > 0.4 ? '#000' : 'var(--accent)';
+    }
+    grid.appendChild(cell);
+  });
+
+  // Top keys
+  const sorted = Object.entries(keyCounts).sort((a,b)=>b[1]-a[1]).slice(0,8);
+  const maxK = sorted[0]?.[1] || 1;
+  const list = document.getElementById('topKeysList');
+  list.innerHTML = '';
+  sorted.forEach(([k, v]) => {
+    const pct = (v / maxK * 100).toFixed(0);
+    list.innerHTML += `
+      <div style="margin-bottom:8px;">
+        <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px;">
+          <span style="font-family:var(--mono);color:var(--text)">${escHtml(k)}</span>
+          <span style="color:var(--muted)">${v}</span>
+        </div>
+        <div style="height:4px;background:var(--border);border-radius:2px;">
+          <div style="height:4px;width:${pct}%;background:var(--accent);border-radius:2px;transition:width .4s"></div>
+        </div>
+      </div>`;
+  });
+
+  const total = Object.values(keyCounts).reduce((a,b)=>a+b,0);
+  const uniq  = Object.keys(keyCounts).length;
+  document.getElementById('ksTotalPresses').textContent = total;
+  document.getElementById('ksUniqueKeys').textContent   = uniq;
+  document.getElementById('ksMostUsed').textContent     = sorted[0]?.[0] || '—';
+}
+
+// ── Mouse Heatmap ─────────────────────────────────────────────────────────────
+
+function renderMouse() {
+  const canvas = document.getElementById('mouseCanvas');
+  const ctx    = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#0d1318';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  if (mousePoints.length > 0) {
+    const sw = window.screen.width  || 1920;
+    const sh = window.screen.height || 1080;
+    mousePoints.forEach(({x, y}) => {
+      const cx = (x / sw) * canvas.width;
+      const cy = (y / sh) * canvas.height;
+      const g  = ctx.createRadialGradient(cx, cy, 0, cx, cy, 12);
+      g.addColorStop(0, 'rgba(0,229,160,0.4)');
+      g.addColorStop(1, 'rgba(0,229,160,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 12, 0, Math.PI*2);
+      ctx.fill();
+    });
+  }
+
+  // Click stats
+  const cs = document.getElementById('clickStats');
+  const total = mouseCounts.left + mouseCounts.right;
+  cs.innerHTML = `
+    <div style="margin-bottom:14px;">
+      <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
+        <span style="color:var(--text)">Left Click</span><span style="color:var(--muted)">${mouseCounts.left}</span>
+      </div>
+      <div style="height:5px;background:var(--border);border-radius:3px;">
+        <div style="height:5px;width:${total?((mouseCounts.left/total)*100).toFixed(0):0}%;background:var(--accent);border-radius:3px;"></div>
+      </div>
+    </div>
+    <div>
+      <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
+        <span style="color:var(--text)">Right Click</span><span style="color:var(--muted)">${mouseCounts.right}</span>
+      </div>
+      <div style="height:5px;background:var(--border);border-radius:3px;">
+        <div style="height:5px;width:${total?((mouseCounts.right/total)*100).toFixed(0):0}%;background:var(--accent2);border-radius:3px;"></div>
+      </div>
+    </div>`;
+
+  document.getElementById('msMoves').textContent   = mouseCounts.move;
+  document.getElementById('msClicks').textContent  = mouseCounts.left + mouseCounts.right;
+  document.getElementById('msScrolls').textContent = mouseCounts.scroll;
+  document.getElementById('msLeft').textContent    = mouseCounts.left;
+  document.getElementById('msRight').textContent   = mouseCounts.right;
+}
+
+// ── Screenshots ───────────────────────────────────────────────────────────────
+
+async function loadScreenshots() {
+  const res  = await fetch('/api/screenshots');
+  const data = await res.json();
+  const grid = document.getElementById('shotsGrid');
+  document.getElementById('shotTotal').textContent = data.length + ' captures';
+  if (!data.length) {
+    grid.innerHTML = '<div class="empty" style="grid-column:1/-1"><p>No screenshots yet</p></div>';
+    return;
+  }
+  grid.innerHTML = '';
+  data.forEach(s => {
+    grid.innerHTML += `
+      <div class="shot-thumb" onclick="window.open('/api/screenshots/${s.filename}')">
+        <img src="/api/screenshots/${s.filename}" alt="${s.filename}" loading="lazy" onerror="this.style.display='none'"/>
+        <div class="shot-meta">${s.filename.replace('shot_','').replace('.png','')}</div>
+      </div>`;
+  });
+}
+
+// ── System Info ───────────────────────────────────────────────────────────────
+
+async function loadSysinfo() {
+  const res  = await fetch('/api/sysinfo');
+  const data = await res.json();
+  document.getElementById('siHostname').textContent = data.hostname    || '—';
+  document.getElementById('siIP').textContent       = data.ip_address  || '—';
+  document.getElementById('siOS').textContent       = data.os          || '—';
+  document.getElementById('siOSVer').textContent    = data.os_version  || '—';
+  document.getElementById('siProc').textContent     = data.processor   || '—';
+  document.getElementById('siArch').textContent     = data.architecture|| '—';
+  document.getElementById('siPy').textContent       = data.python      || '—';
+  document.getElementById('siCap').textContent      = data.captured_at || '—';
+}
+
+// ── Export ────────────────────────────────────────────────────────────────────
+
+function downloadLogs() {
+  ['keys','mouse','system','shots'].forEach(n => {
+    const a = document.createElement('a');
+    a.href = `/api/logs/download/${n}`;
+    a.download = n + '.csv';
+    a.click();
+  });
+}
+
+// ── Utils ─────────────────────────────────────────────────────────────────────
+
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+
+async function init() {
+  const res  = await fetch('/api/status').catch(()=>null);
+  if (!res) return;
+  const data = await res.json();
+  if (data.running) {
+    setRunning(true);
+    connectSSE();
+  }
+  if (data.sysinfo) {
+    const s = data.sysinfo;
+    document.getElementById('siHostname').textContent = s.hostname    || '—';
+    document.getElementById('siIP').textContent       = s.ip_address  || '—';
+    document.getElementById('siOS').textContent       = s.os          || '—';
+    document.getElementById('siOSVer').textContent    = s.os_version  || '—';
+    document.getElementById('siProc').textContent     = s.processor   || '—';
+    document.getElementById('siArch').textContent     = s.architecture|| '—';
+    document.getElementById('siPy').textContent       = s.python      || '—';
+  }
+  renderTimeline();
+}
+
+init();
+</script>
+</body>
+</html>
